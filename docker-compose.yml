@@ -1,0 +1,16 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: app/Dockerfile
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./models:/models        # same folder as the trainer -> app sees new models
+
+  trainer:
+    build: ./trainer
+    volumes:
+      - ./data:/data
+      - ./models:/models
+    profiles: ["train"]         # only runs when you ask for it
