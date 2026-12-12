@@ -1,0 +1,36 @@
+name: App pipeline
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: losdidos/spam-app:${{ github.run_id }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: eu-north-1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 1. Test the app
+        run: |
+          pip install -r app/requirements.txt pytest
+          cd app && pytest
+
+      - name: 2. Build the image and push it to Docker Hub
+        run: |
+          echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login -u losdidos --password-stdin
+          docker build -t $IMAGE -f app/Dockerfile .
+          docker push $IMAGE
+
+      - name: 3. Deploy the new image on Lightsail
+        run: |
+          aws lightsail create-container-service-deployment --service-name spam-app \
+            --containers "{\"app\":{\"image\":\"$IMAGE\",\"ports\":{\"5000\":\"HTTP\"}}}" \
+            --public-endpoint '{"containerName":"app","containerPort":5000}'
