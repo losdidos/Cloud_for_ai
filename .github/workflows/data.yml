@@ -1,0 +1,65 @@
+name: Data pipeline
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: losdidos/spam-app:${{ github.run_id }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: eu-north-1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 1. Extract and prepare the data
+        run: |
+          pip install pandas
+          python scripts/prepare_data.py
+
+      - name: 2. Retrain the model with the trainer container
+        run: |
+          docker build -t trainer trainer
+          docker run --rm -v "$PWD/data:/data" -v "$PWD/candidate:/models" trainer
+
+      - name: 3. Evaluate the model
+        run: python scripts/evaluate.py
+
+      - name: 4. Build a new app image with the new model
+        run: |
+          cp candidate/model.pkl candidate/metrics.json models/
+          echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login -u losdidos --password-stdin
+          docker build -t $IMAGE -f app/Dockerfile .
+          docker push $IMAGE
+
+      - name: 5. Deploy the new image on Lightsail
+        run: |
+          aws lightsail create-container-service-deployment --service-name spam-app \
+            --containers "{\"app\":{\"image\":\"$IMAGE\",\"ports\":{\"5000\":\"HTTP\"}}}" \
+            --public-endpoint '{"containerName":"app","containerPort":5000}'
+
+      - name: 6. Check the deployment
+        run: |
+          sleep 60
+          until [ "$(aws lightsail get-container-services --service-name spam-app --query 'containerServices[0].state' --output text)" = "RUNNING" ]; do
+            sleep 15
+          done
+          curl -s --data-urlencode "text=WINNER! Claim your free prize now" https://spam-app.92b9dm2n4fbj6.eu-north-1.cs.amazonlightsail.com/ | grep SPAM
+
+      - name: 7. Save the new model in the repo
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add data/spam.csv models/
+          git commit -m "Retrained model" || echo "nothing changed"
+          git push
