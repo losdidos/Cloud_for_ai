@@ -1,0 +1,29 @@
+sms spam detector
+
+small app where you type a text message and it says if its SPAM or HAM
+model is taken from online and data is also downloaded from online
+
+source
+dataset: SMS Spam Collection (UCI), downloaded from
+https://raw.githubusercontent.com/justmarkham/pycon-2016-tutorial/master/data/sms.tsv
+
+local
+
+python scripts/prepare_data.py
+docker compose run --rm --build trainer
+docker compose up -d --build app
+
+then it is on http://localhost:5000
+
+to retrain: change spam.csv andrerun ,the app uses the new model automatically
+
+cloud
+- lightsail: app image is on docker hub and runs on lightsail.
+  https://spam-app.92b9dm2n4fbj6.eu-north-1.cs.amazonlightsail.com/
+- sagemaker: reads the data from s3, trains the model and saves it back to s3 , made the notebook instance just run to train only ?.
+
+pipelines 
+- app pipeline: on push to main, tests ,build + push image ,deploy on lightsail
+- data pipeline: every monday or manual ,get data ,retrain ,evaluate ,deploy if good ,check if the site works
+
+secrets needed: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `DOCKERHUB_TOKEN`
